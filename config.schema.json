@@ -1,0 +1,84 @@
+{
+  "schema": {
+    "signIn": {
+      "type": "web_login",
+      "title": "Sign in with Ring",
+      "description": "Sign in to your Ring account. Your password is used only to sign in and then forgotten — it is never saved on this hub. If Ring asks for a two-step code, enter it on the next step.",
+      "buttonLabel": "Sign in with Ring",
+      "doneLabel": "Signed in",
+      "action": "ring.login",
+      "codeAction": "ring.loginCode",
+      "statusAction": "ring.status",
+      "submitLabel": "Sign in",
+      "fields": [
+        { "name": "email", "label": "E-mail", "type": "text", "placeholder": "you@example.com", "autocomplete": "username" },
+        { "name": "password", "label": "Password", "type": "password", "autocomplete": "current-password" }
+      ]
+    },
+    "refreshToken": {
+      "type": "string",
+      "title": "Sign-in token (already filled after signing in)",
+      "required": false,
+      "format": "password",
+      "description": "Kept automatically once you sign in above. Leave empty unless support gave you a token to paste.",
+      "advanced": true
+    },
+    "cameraStatusPollingSeconds": {
+      "type": "integer",
+      "title": "How often to check the cameras (seconds)",
+      "default": 20,
+      "minimum": 5,
+      "advanced": true,
+      "description": "How often the app refreshes camera state. The default is fine for almost everyone."
+    },
+    "avoidSnapshotBatteryDrain": {
+      "type": "boolean",
+      "title": "Save battery: fewer camera snapshots",
+      "default": false,
+      "advanced": true,
+      "description": "Battery cameras take at most one snapshot every 10 minutes, so the battery lasts longer."
+    },
+    "hideCameraLight": {
+      "type": "boolean",
+      "title": "Hide the camera light switch",
+      "default": false,
+      "advanced": true,
+      "description": "Removes the light control from cameras so it is not shown in the app."
+    },
+    "hideCameraSirenSwitch": {
+      "type": "boolean",
+      "title": "Hide the camera siren switch",
+      "default": false,
+      "advanced": true,
+      "description": "Removes the siren control from cameras so it is not shown in the app."
+    },
+    "hideCameraMotionSensor": {
+      "type": "boolean",
+      "title": "Hide the camera motion sensor",
+      "default": false,
+      "advanced": true,
+      "description": "Removes motion sensing from cameras (useful if the same camera appears twice)."
+    },
+    "hideAlarmSirenSwitch": {
+      "type": "boolean",
+      "title": "Hide the alarm siren switch",
+      "default": false,
+      "advanced": true,
+      "description": "Removes the alarm siren control so it is not shown in the app."
+    },
+    "hideDeviceIds": {
+      "type": "array",
+      "title": "Devices to hide",
+      "advanced": true,
+      "description": "Leave empty normally. Device IDs for anything you do not want shown.",
+      "items": { "type": "string", "title": "Device ID" }
+    },
+    "locationIds": {
+      "type": "array",
+      "title": "Homes to include (optional)",
+      "advanced": true,
+      "items": { "type": "string", "title": "Location ID" },
+      "description": "Leave empty to include all your Ring homes. Only fill this in if you have several homes and want just one."
+    }
+  }
+}

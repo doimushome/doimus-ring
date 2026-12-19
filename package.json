@@ -1,0 +1,31 @@
+{
+  "name": "doimus-ring",
+  "version": "0.1.0",
+  "description": "Doimus native plugin for Ring devices (doorbells, cameras, alarm, sensors, smart lighting)",
+  "license": "MIT",
+  "author": "Matteo Crippa",
+  "main": "index.js",
+  "doimus": {
+    "type": "native",
+    "test_action": "testConfig",
+    "actions": [
+      {
+        "name": "ring.login",
+        "label": "Sign in with Ring",
+        "scope": "plugin"
+      }
+    ]
+  },
+  "dependencies": {
+    "ring-client-api": "^14.0.0"
+  },
+  "overrides": {
+    "ip": "npm:@bybrave/ip2@^3.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/doimushome/doimus-ring.git"
+  },
+  "bugs": "https://github.com/doimushome/doimus-ring/issues",
+  "homepage": "https://github.com/doimushome/doimus-ring#readme"
+}
