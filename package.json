@@ -17,7 +17,7 @@
     ]
   },
   "dependencies": {
-    "ring-client-api": "^15.0.0"
+    "ring-client-api": "^15.0.1"
   },
   "overrides": {
     "ip": "npm:@bybrave/ip2@^3.0.0"
