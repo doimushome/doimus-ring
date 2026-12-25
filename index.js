@@ -132,12 +132,6 @@ function hardwareIdFor(config) {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-function wrapToken(refreshTokenValue, hardwareId) {
-  return Buffer.from(
-    JSON.stringify({ rt: refreshTokenValue, hid: hardwareId }),
-  ).toString("base64");
-}
-
 async function requestToken({ email, password, code }, hardwareId) {
   const res = await fetch("https://oauth.ring.com/oauth/token", {
     method: "POST",
@@ -196,7 +190,21 @@ async function loginWithPassword(email, password, code, hardwareId) {
         `Ring sign-in failed (HTTP ${status})`,
     );
   }
-  return { wrapped: wrapToken(body.refresh_token, hardwareId) };
+  return {
+    wrapped: Buffer.from(
+      JSON.stringify({ rt: body.refresh_token, hid: hardwareId }),
+    ).toString("base64"),
+  };
+}
+
+// Shared tail of a successful sign-in: the rotated token is kept and the
+// plugin resyncs with it.
+function completeSignIn(wrapped, message) {
+  loginState = { step: "idle" };
+  storeToken(wrapped);
+  log("info", message);
+  scheduleResync();
+  return { ok: true, message: "Signed in — Ring devices are connecting." };
 }
 
 function scheduleResync() {
@@ -510,6 +518,17 @@ function specState(spec, dev, cfg) {
   return { caps, state };
 }
 
+// Register a device from its capability spec, once. Returns true when this
+// call was the one that registered it.
+function registerDeviceFor(api, id, name, spec, dev, cfg, metadataFor) {
+  if (devices.has(id)) return false;
+  const { caps, state } = specState(spec, dev, cfg);
+  const device = { id, name, type: spec.type, capabilities: caps, state };
+  if (metadataFor) device.metadata = metadataFor(caps);
+  api.registerDevice(device);
+  return true;
+}
+
 // Pulse a doorbell device: report `doorbell: true`, then reset to false after
 // 5s so the hub sees a clean edge for every press.
 function pulseDoorbell(did, api) {
@@ -607,7 +626,7 @@ function buildAlarmDescriptor(type, caps) {
       },
     };
   }
-  if ((type === "sensor" || type === "alarm_panel") && caps.includes("mode")) {
+  if (type === "alarm_panel" && caps.includes("mode")) {
     return alarmModeDescriptor();
   }
   return undefined;
@@ -627,17 +646,9 @@ async function syncDevices(cfg, api) {
       for (const cam of loc.cameras) {
         cameras.push(cam);
         if (cfg.hideDeviceIds?.includes(makeDeviceId(cam.id))) continue;
-        const { caps, state } = specState(DEVICE_SPECS.camera, cam, cfg);
         const did = makeDeviceId(cam.id, "cam");
         seen.add(did);
-        if (!devices.has(did)) {
-          api.registerDevice({
-            id: did,
-            name: `${cam.name}`,
-            type: "camera",
-            capabilities: caps,
-            state,
-          });
+        if (registerDeviceFor(api, did, String(cam.name), DEVICE_SPECS.camera, cam, cfg)) {
           log("info", `Registered camera: ${cam.name}`);
         }
         devices.set(did, {
@@ -648,16 +659,7 @@ async function syncDevices(cfg, api) {
         if (cam.hasLight && !cfg.hideCameraLight) {
           const ldid = makeDeviceId(cam.id, "light");
           seen.add(ldid);
-          if (!devices.has(ldid)) {
-            const light = specState(DEVICE_SPECS.cameraLight, cam, cfg);
-            api.registerDevice({
-              id: ldid,
-              name: `${cam.name} Light`,
-              type: "light",
-              capabilities: light.caps,
-              state: light.state,
-            });
-          }
+          registerDeviceFor(api, ldid, `${cam.name} Light`, DEVICE_SPECS.cameraLight, cam, cfg);
           devices.set(ldid, {
             device: cam,
             type: "camera-light",
@@ -667,16 +669,7 @@ async function syncDevices(cfg, api) {
         if (cam.hasSiren && !cfg.hideCameraSirenSwitch) {
           const sdid = makeDeviceId(cam.id, "siren");
           seen.add(sdid);
-          if (!devices.has(sdid)) {
-            const siren = specState(DEVICE_SPECS.cameraSiren, cam, cfg);
-            api.registerDevice({
-              id: sdid,
-              name: `${cam.name} Siren`,
-              type: "siren",
-              capabilities: siren.caps,
-              state: siren.state,
-            });
-          }
+          registerDeviceFor(api, sdid, `${cam.name} Siren`, DEVICE_SPECS.cameraSiren, cam, cfg);
           devices.set(sdid, {
             device: cam,
             type: "camera-siren",
@@ -688,16 +681,7 @@ async function syncDevices(cfg, api) {
       for (const chime of loc.chimes) {
         const did = makeDeviceId(chime.id, "chime");
         seen.add(did);
-        if (!devices.has(did)) {
-          const { caps, state } = specState(DEVICE_SPECS.chime, chime, cfg);
-          api.registerDevice({
-            id: did,
-            name: `${chime.name}`,
-            type: "switch",
-            capabilities: caps,
-            state,
-          });
-        }
+        registerDeviceFor(api, did, String(chime.name), DEVICE_SPECS.chime, chime, cfg);
         devices.set(did, {
           device: chime,
           type: "chime",
@@ -708,30 +692,23 @@ async function syncDevices(cfg, api) {
       for (const intercom of loc.intercoms) {
         const did = makeDeviceId(intercom.id, "intercom");
         seen.add(did);
-        if (!devices.has(did)) {
-          const { caps, state } = specState(DEVICE_SPECS.intercom, intercom, cfg);
-          api.registerDevice({
-            id: did,
-            name: `${intercom.name}`,
-            type: "doorbell",
-            capabilities: caps,
-            state,
-            metadata: {
-              ui: {
-                sections: [
-                  {
-                    title: "Intercom",
-                    rows: [
-                      { type: "button", key: "unlock", label: "Unlock" },
-                      { type: "value", key: "battery", label: "Battery", unit: "%" },
-                    ],
-                  },
-                ],
-              },
+        const registered = registerDeviceFor(
+          api, did, String(intercom.name), DEVICE_SPECS.intercom, intercom, cfg,
+          () => ({
+            ui: {
+              sections: [
+                {
+                  title: "Intercom",
+                  rows: [
+                    { type: "button", key: "unlock", label: "Unlock" },
+                    { type: "value", key: "battery", label: "Battery", unit: "%" },
+                  ],
+                },
+              ],
             },
-          });
-          log("info", `Registered intercom: ${intercom.name}`);
-        }
+          }),
+        );
+        if (registered) log("info", `Registered intercom: ${intercom.name}`);
         devices.set(did, {
           device: intercom,
           type: "intercom",
@@ -754,18 +731,11 @@ async function syncDevices(cfg, api) {
 
             const did = makeDeviceId(dev.id, spec.idKind ?? spec.type);
             seen.add(did);
-            if (!devices.has(did)) {
-              const { caps, state } = specState(spec, dev, cfg);
-              api.registerDevice({
-                id: did,
-                name: dev.name,
-                type: spec.type,
-                capabilities: caps,
-                state,
-                metadata: buildAlarmDescriptor(spec.type, caps),
-              });
-              log("info", `Registered ${spec.type}: ${dev.name}`);
-            }
+            const registered = registerDeviceFor(
+              api, did, dev.name, spec, dev, cfg,
+              (caps) => buildAlarmDescriptor(spec.type, caps),
+            );
+            if (registered) log("info", `Registered ${spec.type}: ${dev.name}`);
             devices.set(did, {
               device: dev,
               type: spec.type,
@@ -976,14 +946,7 @@ async function startPlugin(config, api) {
           loginState = { step: "awaiting_code", email, password, hardwareId };
           return { ok: false, needsCode: true, message: result.prompt };
         }
-        loginState = { step: "idle" };
-        storeToken(result.wrapped);
-        log("info", "Ring signed in with email and password");
-        scheduleResync();
-        return {
-          ok: true,
-          message: "Signed in — Ring devices are connecting.",
-        };
+        return completeSignIn(result.wrapped, "Ring signed in with email and password");
       } catch (e) {
         return { ok: false, message: `Ring sign-in failed: ${e.message}` };
       }
@@ -1016,14 +979,7 @@ async function startPlugin(config, api) {
         if (result.needsCode) {
           return { ok: false, needsCode: true, message: result.prompt };
         }
-        loginState = { step: "idle" };
-        storeToken(result.wrapped);
-        log("info", "Ring signed in with email, password and 2FA code");
-        scheduleResync();
-        return {
-          ok: true,
-          message: "Signed in — Ring devices are connecting.",
-        };
+        return completeSignIn(result.wrapped, "Ring signed in with email, password and 2FA code");
       } catch (e) {
         return { ok: false, message: `Ring sign-in failed: ${e.message}` };
       }
